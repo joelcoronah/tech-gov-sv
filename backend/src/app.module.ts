@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import path from 'node:path';
 import { AuthModule } from './auth/auth.module.js';
+import { CatalogModule } from './catalog/catalog.module.js';
 import { createDataSourceOptions } from './database/data-source.js';
 import { LoadModule } from './load/load.module.js';
 
@@ -19,6 +20,7 @@ import { LoadModule } from './load/load.module.js';
     }),
     LoadModule,
     AuthModule,
+    CatalogModule,
   ],
 })
 export class AppModule {}
