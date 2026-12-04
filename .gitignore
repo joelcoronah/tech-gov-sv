@@ -1,0 +1,28 @@
+# Dependencias y artefactos de build
+node_modules/
+dist/
+build/
+.next/
+out/
+coverage/
+
+# Cachés y logs
+*.tsbuildinfo
+*.log
+npm-debug.log*
+.turbo/
+.swc/
+.nyc_output/
+.superpowers/
+
+# Sistema
+.DS_Store
+Thumbs.db
+*.pem
+
+# Entornos locales.
+# El .env de la raíz sí se versiona: son las credenciales de la prueba, ya publicadas en el PDF.
+.env.local
+.env.*.local
+backend/.env
+frontend/.env*.local
