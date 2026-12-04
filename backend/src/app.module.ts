@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import path from 'node:path';
 import { createDataSourceOptions } from './database/data-source.js';
+import { LoadModule } from './load/load.module.js';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { createDataSourceOptions } from './database/data-source.js';
       useFactory: (config: ConfigService) =>
         createDataSourceOptions(config.getOrThrow<string>('DATABASE_URL')),
     }),
+    LoadModule,
   ],
 })
 export class AppModule {}

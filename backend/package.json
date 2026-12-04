@@ -20,7 +20,8 @@
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
-    "migration:run": "tsx ./node_modules/typeorm/cli.js migration:run -d src/database/data-source.ts"
+    "migration:run": "tsx ./node_modules/typeorm/cli.js migration:run -d src/database/data-source.ts",
+    "load": "tsx src/load/main.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
