@@ -19,12 +19,12 @@
 - `UpcCode` de catálogo y de API: texto que, después de `trim`, cumple `^[0-9]{11,12}$`. No rellenar ceros a la izquierda. No convertir a número.
 - Códigos de categoría y subcategoría: `trim` + mayúsculas. Forma canónica `LAC` y `LAC-YOG`, no la minúscula del archivo.
 - Llave de producto: entero identidad. `source_id` es texto, admite nulos y no es único.
-- Unicidad de `upc_code` en la base y 409 en la API. El Front no descarga el listado para comprobarla.
+- Unicidad de `upc_code` en toda la tabla, incluidas las filas con `deleted_at`, y 409 en la API. El Front no descarga el listado para comprobarla.
 - Login: `POST /auth/login` con `{ username, password }`. Respuesta `{ accessToken }`. Fallo: 401 y cuerpo exacto `{ "message": "Credenciales inválidas" }`, igual si el usuario no existe o si la contraseña no coincide.
 - JWT: alg HS256, secreto `JWT_SECRET`, caducidad `JWT_EXPIRES_IN` (`1h`), claims `sub` (id como string), `username`, `role`.
 - El token de sesión va solo en `Authorization: Bearer`. Un campo `token` del body se ignora. El header `X-Jwt-Secret` se ignora. No existe `NEXT_PUBLIC_JWT_SECRET`.
 - Sin token o con token inválido o vencido: 401 `{ "message": "No autenticado" }`. Manager en POST, PATCH o DELETE: 403 `{ "message": "No tiene permiso para esta operación" }`.
-- Borrado: `DELETE /products/:id`. No existe `GET /products/:id/delete` ni `POST /load`.
+- Borrado: `DELETE /products/:id` es baja lógica. Escribe `deleted_at` en UTC, `updated_date` y `modified_by` con el username del token, y responde 204. No borra la fila. Si el id no existe o ya tiene `deleted_at`: 404 `{ "message": "El producto no existe" }`. `GET /products`, `GET /products/:id` y `PATCH /products/:id` solo ven `deleted_at` null. `ProductResponse` no incluye `deleted_at`. No hay pantalla ni endpoint para restaurar. No existe `GET /products/:id/delete` ni `POST /load`.
 - Contraseñas con `bcryptjs`, costo 10, columna `password_hash`. La API nunca devuelve el hash.
 - En altas y cambios hechos por la API, el servidor escribe `dateAdded`, `updatedDate`, `addedBy` y `modifiedBy`. El cliente no los envía; si los envía, se ignoran (`whitelist: true`, `forbidNonWhitelisted: false`). La carga sí conserva las fechas y los actores del CSV.
 - Fechas de respuesta: `YYYY-MM-DDTHH:mm:ssZ`, sin milisegundos, siempre `Z`.
@@ -90,6 +90,7 @@ Pruebas: HU-E1 está escrita como extra, al final. Aquí las pruebas de reglas y
 | El token no expira | Expira en `1h`, valor `JWT_EXPIRES_IN` | Un JWT eterno robado del `localStorage` no se puede revocar: no hay lista de sesión | “A la hora, el Front recibe 401 y vuelve al login. Es el comportamiento que queremos mostrar.” |
 | En GET el token va en Bearer; en crear, editar y borrar va en el body (`token`) | Bearer en todos. El `token` del body se ignora | Un token en el body se mezcla con el recurso, se loguea con el payload y es fácil olvidarlo en un cliente | “Postman manda Authorization en las cinco operaciones. El body del producto solo trae los campos del producto.” |
 | `GET /products/:id/delete` | `DELETE /products/:id` → 204. La ruta GET no existe | GET no debe borrar: un prefetch o un crawler dispararía la baja | “La tabla llama a DELETE después de confirmar. La ruta vieja responde 404 de Nest.” |
+| Eliminar un producto. No dice si la fila se borra | Baja lógica con `deleted_at`. La ruta sigue siendo `DELETE /products/:id` y responde 204 | La fila queda como constancia, y una nueva `npm run load` no revive lo que el admin quitó del catálogo | “Eliminar lo saca del catálogo. La fila se conserva marcada, así la carga no la vuelve a meter.” |
 | La contraseña se puede leer en la base para que soporte la recupere | `bcryptjs` costo 10. Las dos contraseñas están en el README | Una contraseña reversible es la filtración. Soporte resetea; en esta prueba las credenciales ya son públicas | “En la tabla `users` se ve `$2a$` o `$2b$`, no `Admin123!`. El README es el lugar de las credenciales de la prueba.” |
 | 401 de login dice si falló el usuario o la contraseña | Siempre `{ "message": "Credenciales inválidas" }`. Si el usuario no existe, igual se compara contra un hash fijo | La distinción permite enumerar cuentas | “Probamos un usuario inventado y una contraseña mala: el mismo status y el mismo JSON.” |
 | El 500 incluye el detalle técnico | Mensaje genérico y stack solo en el log del servidor | El detalle filtra SQL, rutas y datos | “Forzamos un error y el cliente ve la frase fija. El stack queda en la consola de Nest.” |
@@ -116,7 +117,8 @@ Decisiones de dato que el PDF no detalla y que este plan cierra:
 - **Id 117:** `updatedDate` anterior a `dateAdded`. Las dos fechas son ISO válidas y se guardan como vienen.
 - **Nombres de categoría:** el CSV no trae nombre. `name` se guarda igual que `code`. No inventamos “Bebidas” ni “Lácteos”.
 - **Actores del CSV** (`dhernandez`, `jlopez`, etc.) son texto en el producto. No se crean usuarios de login para ellos.
-- **Volver a cargar** deja el catálogo igual al archivo: la fila canónica actualiza el producto si el CSV cambió; una edición hecha en el Front se pierde al recargar. Los dos usuarios de prueba se vuelven a dejar con la contraseña y el rol documentados.
+- **Volver a cargar no pisa el CRUD.** Por cada producto canónico del CSV: si no existe ninguna fila en `products` con ese `upc_code`, se inserta. Si ya existe, activa o con baja lógica, se deja igual. No se actualizan descripción, clasificación, fechas ni actores de un producto que ya está. No se borran productos que están en la base y no están en el CSV. `product_load_rows` sí se reemplaza en cada corrida por las 120 filas del archivo: es el registro de la carga, no el catálogo. Los dos usuarios de prueba sí se vuelven a dejar con la contraseña y el rol documentados. Un producto del CSV que el admin dio de baja no reaparece: la carga no limpia `deleted_at` ni inserta otro con el mismo UPC.
+- **La baja es lógica.** `products.deleted_at` es `timestamptz` null. Null significa activo. `DELETE /products/:id` no borra la fila. El UPC de una fila dada de baja sigue ocupado.
 - **`localStorage`** se mantiene porque el PDF lo exige para la sesión. El desvío de seguridad es no entregar el secreto al Front, no cambiar el almacén del token.
 
 ### Resultado esperado de la carga
@@ -173,6 +175,7 @@ Primera ejecución contra un catálogo vacío: `productsInserted` 112, `products
 - `updated_date timestamptz` not null
 - `added_by varchar(254)` not null
 - `modified_by varchar(254)` not null
+- `deleted_at timestamptz` null. Null significa activo. La unicidad de `upc_code` incluye estas filas
 - índice en `subcategory_code`
 - check `upc_code ~ '^[0-9]{11,12}$'`
 
@@ -206,7 +209,7 @@ Los marcados **Difiere** no coinciden con la sección 9 del PDF.
 | GET | `/products/:id` | Bearer | admin, manager | 200 o 404 | Igual, con Bearer |
 | POST | `/products` | Bearer | admin | 201 o 400 o 409. Manager: 403 | **Difiere** en que el token no va en el body |
 | PATCH | `/products/:id` | Bearer | admin | 200 o 400 o 404 o 409. Manager: 403 | **Difiere.** El PDF admite PUT o PATCH; el token va en el header |
-| DELETE | `/products/:id` | Bearer | admin | 204 o 404. Manager: 403 | **Difiere.** El PDF pide `GET /products/:id/delete` |
+| DELETE | `/products/:id` | Bearer | admin | 204 y baja lógica, o 404 si no existe o ya está dado de baja. Manager: 403 | **Difiere.** El PDF pide `GET /products/:id/delete`. No dice si la fila se borra; aquí se marca `deleted_at` |
 | GET | `/categories` | Bearer | admin, manager | 200 `CategoryResponse[]` | Igual en ruta y roles |
 | GET | `/categories/:categoryCode/subcategories` | Bearer | admin, manager | 200 o 404 | Igual en ruta y roles |
 
@@ -220,7 +223,7 @@ No se implementan `GET /auth/login`, `PUT /products/:id`, `GET /products/:id/del
 
 Orden del listado: `id` ascendente. `ParseIntPipe` en `:id` (un id no numérico es 400).
 
-Alta: `dateAdded` y `updatedDate` = ahora UTC; `addedBy` y `modifiedBy` = `username` del token. Edición: no toca `dateAdded` ni `addedBy`; actualiza `updatedDate` y `modifiedBy`. El cambio de UPC también choca con el único y responde 409 si el código es de otro producto.
+Alta: `dateAdded` y `updatedDate` = ahora UTC; `addedBy` y `modifiedBy` = `username` del token; `deleted_at` queda null. Edición: no toca `dateAdded` ni `addedBy`; actualiza `updatedDate` y `modifiedBy`. El cambio de UPC también choca con el único, aunque la otra fila esté dada de baja, y responde 409. `DELETE` escribe `deleted_at` y no devuelve el producto.
 
 ### Auth
 
@@ -247,7 +250,7 @@ El manager ve listado y detalle. No ve “Nuevo”, “Editar” ni “Eliminar�
 
 El formulario pide categoría con `GET /categories`. Al cambiarla, pide `GET /categories/:categoryCode/subcategories`, limpia la subcategoría elegida y no deja enviar hasta que haya una. Eso cubre HU-02 criterio 6 y HU-E3.
 
-La confirmación de borrado es `window.confirm('¿Eliminar este producto?')`. Si acepta, `DELETE` y el listado ya no lo muestra.
+La confirmación de borrado es `window.confirm('¿Eliminar este producto?')`. Si acepta, `DELETE` y el producto desaparece del listado. No hay papelera ni forma de restaurarlo.
 
 Errores de campo: se pintan desde `errors[]`. El 409 se pinta junto a `upcCode`.
 
@@ -453,6 +456,8 @@ it('guarda el UPC como texto unico y el id de origen sin unicidad', async () => 
   expect(await isUnique('products', 'upc_code')).toBe(true)
   expect(await isUnique('products', 'source_id')).toBe(false)
   expect(await columnType('users', 'password_hash')).toBe('character varying')
+  expect(await columnType('products', 'deleted_at')).toBe('timestamp with time zone')
+  expect(await isNullable('products', 'deleted_at')).toBe(true)
 })
 ```
 
@@ -555,7 +560,7 @@ export type LoadSummary = {
 
 `buildCatalogPlan` aplica las reglas de «Decisiones de dato»: parser CSV estándar (respeta las comillas de las filas 109 y 110), reconstrucción solo de la forma descrita, `trim` del UPC, mayúsculas de códigos, fechas ISO reales o la normalización día/mes cuando el día es mayor que 12, primera fila válida gana el UPC, subcategoría con un solo `categoryCode`. No abre la base.
 
-`LoadService.run` hace una transacción: reemplaza el contenido de `product_load_rows` por `lines` (borrar e insertar las 120, de modo que la segunda corrida siga en 120), hace upsert de categorías y subcategorías por `code`, y por cada producto del plan inserta, actualiza o deja igual según el `upc_code` ya guardado. Crea o actualiza los dos usuarios con hash bcrypt costo 10 y el rol indicado. `addedBy` de la carga es el texto del CSV, no el email de admin.
+`LoadService.run` hace una transacción: reemplaza el contenido de `product_load_rows` por `lines` (borrar e insertar las 120, de modo que la segunda corrida siga en 120). Ese reemplazo es solo el registro de la carga. Hace upsert de categorías y subcategorías por `code`. Por cada producto canónico del plan: si no existe ninguna fila en `products` con ese `upc_code`, la inserta; si ya existe, activa o con `deleted_at`, la deja igual y no limpia `deleted_at`. No actualiza descripción, clasificación, fechas ni actores. No borra productos que están en la base y no están en el CSV. `productsUpdated` es 0. Una fila ya presente, aunque esté dada de baja, cuenta en `productsUnchanged` y no en `productsInserted`. Crea o actualiza los dos usuarios con hash bcrypt costo 10 y el rol indicado. `addedBy` de la carga es el texto del CSV, no el email de admin.
 
 - [ ] **Step 1: Escribir la prueba que falla**
 
@@ -610,7 +615,7 @@ Run: `npm test -- catalog-plan.spec.ts`
 Expected: PASS.
 
 Run: `npm run load` y otra vez `npm run load`.
-Expected: la primera impresión tiene `productsInserted: 112` y `productsUnchanged: 0`. La segunda tiene `productsInserted: 0`, `productsUpdated: 0`, `productsUnchanged: 112`, `rawStored: 120`, `duplicateExact: 1` y el conflicto del UPC `731135748917`. `users.password_hash` de `admin@prueba.local` no contiene `Admin123!`.
+Expected: la primera impresión tiene `productsInserted: 112`, `productsUpdated: 0` y `productsUnchanged: 0`. Antes de la segunda, cambiar en SQL la `upc_description` del `source_id` `1` y poner `deleted_at = now()` en el producto `930103105183`. La segunda impresión tiene `productsInserted: 0`, `productsUpdated: 0`, `productsUnchanged: 112`, `rawStored: 120`, `duplicateExact: 1` y el conflicto del UPC `731135748917`. La descripción editada sigue igual. El cereal sigue con `deleted_at` no nulo y no aparece una segunda fila con ese UPC. `users.password_hash` de `admin@prueba.local` no contiene `Admin123!`. Después de esa comprobación, dejar `deleted_at` en null y restaurar la descripción del `source_id` `1`, para que el catálogo de las tareas siguientes siga activo.
 
 - [ ] **Step 5: Commit**
 
@@ -761,7 +766,7 @@ Expected: FAIL con 404 en `GET /products`.
 
 - [ ] **Step 3: Implementar las consultas**
 
-El mapper de producto usa `toUtcIso`. La lista ordena por `id` ASC y carga la subcategoría y la categoría en la misma consulta. El parámetro de categoría se normaliza con `trim` y mayúsculas antes de buscar.
+El mapper de producto usa `toUtcIso` y no incluye `deletedAt`. La lista ordena por `id` ASC, carga la subcategoría y la categoría en la misma consulta, y solo devuelve filas con `deleted_at` null. `findOne` aplica el mismo filtro: una baja responde 404. El parámetro de categoría se normaliza con `trim` y mayúsculas antes de buscar.
 
 - [ ] **Step 4: Correr la prueba y verla pasar**
 
@@ -788,10 +793,12 @@ git commit -m "feat(catalog): consultar productos, categorias y subcategorias"
 - Produces:
   - `ProductsService.create(dto: UpsertProductDto, user: AuthUser): Promise<ProductResponse>`
   - `ProductsService.update(id: number, dto: UpsertProductDto, user: AuthUser): Promise<ProductResponse>`
-  - `ProductsService.remove(id: number): Promise<void>`
+  - `ProductsService.remove(id: number, user: AuthUser): Promise<void>` escribe `deleted_at` y `updated_date` con la hora UTC y `modified_by` con `user.username`. No borra la fila. Si el id no existe o `deleted_at` ya tiene valor, `NotFoundException` con mensaje `El producto no existe`.
+  - `findAll`, `findOne` y `update` solo consideran `deleted_at` null. `create` y `update` tratan como ocupado cualquier `upc_code` de la tabla, también el de una baja.
+  - `ProductResponse` no tiene `deletedAt`.
   - `POST /products` 201, `PATCH /products/:id` 200, `DELETE /products/:id` 204, todos con `@Roles('admin')`
 
-Comportamiento que la prueba fija: campos obligatorios ausentes → 400 con `errors[].field`. UPC de otro producto → 409 `{ message: 'El código UPC ya existe' }`. Subcategoría que no es de esa categoría → 400 con el mensaje de la sección Global Constraints. Id ausente en PATCH o DELETE → 404. Manager → 403 en los tres verbos y 200 en GET. `dateAdded`, `addedBy`, `updatedDate`, `modifiedBy` y `token` en el body no cambian el recurso. Tras el POST, `addedBy` y `modifiedBy` son el username del token y las dos fechas cumplen el formato UTC sin milisegundos. Un UPC creado como `000000000099` se lee igual, no como `99`.
+Comportamiento que la prueba fija: campos obligatorios ausentes → 400 con `errors[].field`. UPC de otro producto, activo o dado de baja → 409 `{ message: 'El código UPC ya existe' }`. Subcategoría que no es de esa categoría → 400 con el mensaje de la sección Global Constraints. Id ausente, o ya dado de baja, en PATCH o DELETE → 404 `{ message: 'El producto no existe' }`. Manager → 403 en los tres verbos y 200 en GET. `dateAdded`, `addedBy`, `updatedDate`, `modifiedBy` y `token` en el body no cambian el recurso. Tras el POST, `addedBy` y `modifiedBy` son el username del token y las dos fechas cumplen el formato UTC sin milisegundos. Un UPC creado como `000000000099` se lee igual, no como `99`. La respuesta no trae `deletedAt`. Tras el 204, la fila sigue en `products` con `deleted_at` no nulo, `modified_by` igual al username del admin, y no sale en `GET /products` ni en el detalle.
 
 - [ ] **Step 1: Escribir la prueba que falla**
 
@@ -817,7 +824,14 @@ it('el manager no escribe y el admin no puede pisar un UPC ni falsear la auditor
   const clash = await request(app.getHttpServer()).post('/products').set('Authorization', `Bearer ${admin}`).send({ ...validBody, upcCode: '010433218194' })
   expect(clash.status).toBe(409)
   expect(clash.body).toEqual({ message: 'El código UPC ya existe' })
-  await request(app.getHttpServer()).delete(`/products/${created.body.id}`).set('Authorization', `Bearer ${admin}`).expect(204)
+  const removed = await request(app.getHttpServer()).delete(`/products/${created.body.id}`).set('Authorization', `Bearer ${admin}`)
+  expect(removed.status).toBe(204)
+  expect(created.body.deletedAt).toBeUndefined()
+  expect((await request(app.getHttpServer()).get(`/products/${created.body.id}`).set('Authorization', `Bearer ${admin}`)).status).toBe(404)
+  expect((await request(app.getHttpServer()).delete(`/products/${created.body.id}`).set('Authorization', `Bearer ${admin}`)).status).toBe(404)
+  const occupied = await request(app.getHttpServer()).post('/products').set('Authorization', `Bearer ${admin}`).send({ ...validBody, upcCode: '000000000099' })
+  expect(occupied.status).toBe(409)
+  expect(occupied.body).toEqual({ message: 'El código UPC ya existe' })
 })
 
 it('rechaza la subcategoria de otra categoria y el campo obligatorio', async () => {
@@ -835,7 +849,7 @@ it('rechaza la subcategoria de otra categoria y el campo obligatorio', async () 
 })
 ```
 
-`validBody` usa `categoryCode: 'BEB'` y `subCategoryCode: 'BEB-AGU'`. Borrar el producto de prueba al final aunque el assert falle (`afterEach` o `try/finally`) para no dejar basura en la base que el evaluador va a mirar.
+`validBody` usa `categoryCode: 'BEB'` y `subCategoryCode: 'BEB-AGU'`. La baja lógica deja el UPC ocupado, así que el `afterEach` borra físicamente solo la fila de prueba (`upc_code` `000000000099` y `000000000098`) con un `DELETE` SQL. No usa la ruta de la API para limpiar, y no toca las filas del CSV. Cada corrida puede usar esos mismos UPC porque el SQL los libera.
 
 - [ ] **Step 2: Correr la prueba y verla fallar**
 
@@ -846,12 +860,12 @@ Expected: FAIL con 404 en `POST /products`.
 
 `UpsertProductDto` con class-validator: `upcCode` cumple `^[0-9]{11,12}$` después de transformar con `trim`; `categoryCode` y `subCategoryCode` obligatorios, `trim` y mayúsculas; `upcDescription` opcional, `trim`, máximo 500, default `''`. Mensajes de obligatoriedad: `El código UPC es obligatorio`, `La categoría es obligatoria`, `La subcategoría es obligatoria`. Formato de UPC: `El código UPC debe tener 11 o 12 dígitos`.
 
-El servicio comprueba la pertenencia categoría/subcategoría después del pipe. El 409 sale de la consulta previa y también del unique de Postgres si hay carrera (`QueryFailedError` de unique → 409 con el mismo mensaje). `remove` borra solo el producto; no borra categoría ni subcategoría. DELETE de un id ausente es 404.
+El servicio comprueba la pertenencia categoría/subcategoría después del pipe. El 409 sale de la consulta previa sobre toda la tabla, incluidas las bajas, y también del unique de Postgres si hay carrera (`QueryFailedError` de unique → 409 con el mismo mensaje). `remove` no ejecuta `DELETE` SQL: pone `deleted_at`, `updated_date` y `modified_by`. No borra categoría ni subcategoría. Un segundo DELETE del mismo id es 404.
 
 - [ ] **Step 4: Correr la prueba y verla pasar**
 
 Run: `npm run test:e2e -- api.e2e-spec.ts` y `npm test`
-Expected: PASS. El catálogo cargado sigue en 112 productos después de la prueba.
+Expected: PASS. El catálogo cargado sigue en 112 productos activos después de la prueba, porque las filas efímeras se borran con SQL.
 
 - [ ] **Step 5: Commit**
 
@@ -956,7 +970,7 @@ Al montar, `GET /categories`. Al elegir categoría, `GET /categories/:categoryCo
 
 Éxito de alta o edición: navegar a `/products` y mostrar `Producto guardado`. Error 409: el texto `El código UPC ya existe` queda junto al campo UPC. Error 400: pintar `errors`. Manager que abre `/products/new` o la ruta de edición vuelve a `/products`.
 
-Eliminar pide `window.confirm('¿Eliminar este producto?')`. Si cancela, el producto sigue. Si acepta, DELETE y el listado ya no lo incluye. El manager no ve el botón.
+Eliminar pide `window.confirm('¿Eliminar este producto?')`. Si cancela, el producto sigue. Si acepta, DELETE y el listado ya no lo incluye. No hay papelera. El manager no ve el botón.
 
 - [ ] **Step 2: Comprobar en el navegador**
 
@@ -1062,6 +1076,6 @@ git commit -m "feat(health): reportar el estado de la API y la base"
 
 ## Decisiones para aprobar
 
-Ninguna de las decisiones ya tomadas se cae con el PDF o con el CSV. Las que este plan añade (reconstrucción de la línea 116, primera fila gana el UPC, las seis inválidas, descripción vacía permitida, TypeORM 0.3, comando en vez de `POST /load`, PATCH, pruebas adelantadas y select dependiente dentro de HU-02) están cerradas arriba.
+Ninguna de las decisiones ya tomadas se cae con el PDF o con el CSV. Las que este plan añade (reconstrucción de la línea 116, primera fila gana el UPC, las seis inválidas, descripción vacía permitida, TypeORM 0.3, comando en vez de `POST /load`, PATCH, pruebas adelantadas, select dependiente dentro de HU-02, recarga que no pisa el CRUD y baja lógica con `deleted_at`) están cerradas arriba.
 
 No quedan decisiones abiertas.
