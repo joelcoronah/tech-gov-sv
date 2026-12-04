@@ -131,6 +131,11 @@ describe('LoadService (e2e)', () => {
   });
 
   it('recarga de forma idempotente sin sobrescribir cambios, revivir bajas logicas ni borrar productos externos', async () => {
+    await dataSource.query(`DELETE FROM products WHERE upc_code = $1`, [
+      EXTRA_UPC,
+    ]);
+    await loadService.run(CSV_PATH);
+
     const editedDescription = 'Descripción editada por admin';
     await dataSource.query(
       `UPDATE products SET upc_description = $1 WHERE source_id = '1'`,

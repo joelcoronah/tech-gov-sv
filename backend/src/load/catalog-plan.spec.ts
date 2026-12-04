@@ -166,6 +166,37 @@ describe('buildCatalogPlan', () => {
       reasons: ['unparsed_columns'],
     });
   });
+
+  it('rechaza con subcategory_category_mismatch cuando SubCategoryCode no empieza con CategoryCode-', () => {
+    const csv = [
+      CSV_HEADER,
+      '203,Agua Sin Prefijo,123456789015,BEB,AGU,2026-03-10T15:20:00Z,2026-04-02T18:45:00Z,jlopez,jlopez',
+    ].join('\n');
+
+    const plan = buildCatalogPlan(csv);
+
+    expect(plan.products).toHaveLength(0);
+    expect(plan.lines[0]).toMatchObject({
+      disposition: 'invalid',
+      reasons: ['subcategory_category_mismatch'],
+    });
+  });
+
+  it('no agrega nota upc_trimmed cuando el UPC contiene solo espacios', () => {
+    const csv = [
+      CSV_HEADER,
+      '204,Producto UPC Blanco,   ,BEB,BEB-AGU,2026-03-10T15:20:00Z,2026-04-02T18:45:00Z,jlopez,jlopez',
+    ].join('\n');
+
+    const plan = buildCatalogPlan(csv);
+
+    expect(plan.products).toHaveLength(0);
+    expect(plan.lines[0]).toMatchObject({
+      disposition: 'invalid',
+      reasons: ['invalid_upc'],
+      notes: [],
+    });
+  });
 });
 
 describe('toUtcIso', () => {

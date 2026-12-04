@@ -331,7 +331,7 @@ export function buildCatalogPlan(content: string): CatalogPlan {
     const addedBy = rawAddedBy.trim();
     const modifiedBy = rawModifiedBy.trim();
 
-    if (upcCode !== rawUpc) {
+    if (upcCode !== '' && upcCode !== rawUpc) {
       notes.push('upc_trimmed');
     }
 
@@ -358,9 +358,7 @@ export function buildCatalogPlan(content: string): CatalogPlan {
 
     if (categoryCode !== '' && subCategoryCode !== '') {
       const knownCategory = subcategoryToCategory.get(subCategoryCode);
-      const prefixMismatch =
-        subCategoryCode.includes('-') &&
-        subCategoryCode.split('-')[0] !== categoryCode;
+      const prefixMismatch = !subCategoryCode.startsWith(`${categoryCode}-`);
 
       if (
         (knownCategory !== undefined && knownCategory !== categoryCode) ||
