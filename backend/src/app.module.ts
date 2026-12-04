@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import path from 'node:path';
+import { AuthModule } from './auth/auth.module.js';
 import { createDataSourceOptions } from './database/data-source.js';
 import { LoadModule } from './load/load.module.js';
 
@@ -17,6 +18,7 @@ import { LoadModule } from './load/load.module.js';
         createDataSourceOptions(config.getOrThrow<string>('DATABASE_URL')),
     }),
     LoadModule,
+    AuthModule,
   ],
 })
 export class AppModule {}
