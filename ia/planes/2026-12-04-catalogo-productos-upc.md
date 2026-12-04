@@ -34,7 +34,7 @@
 - Mensajes exactos: UPC duplicado 409 `{ "message": "El código UPC ya existe" }`. Producto ausente 404 `{ "message": "El producto no existe" }`. Categoría ausente 404 `{ "message": "La categoría no existe" }`. Subcategoría de otra categoría 400 con `field: "subCategoryCode"` y `message: "La subcategoría no pertenece a la categoría indicada"`.
 - Obligatorios al crear y editar: `upcCode`, `categoryCode`, `subCategoryCode`. `upcDescription` puede ir vacío. No exigir descripción: el PDF no la exige y la fila 111 trae el nombre vacío.
 - El Front muestra las fechas tal como llegan, sin pasarlas por la zona local. La sesión vive en `localStorage` bajo la clave `accessToken` (el PDF lo pide; no cambiarlo a cookie).
-- No subir secretos reales. El `.env` de la raíz se commitea con las credenciales locales ya publicadas en el PDF y en `.env.example`.
+- No subir `.env`. Se versiona `.env.example`, con las credenciales de la prueba. Quien clona copia `.env.example` a `.env`. El PDF pedía el `.env` en el repositorio; no se sube.
 - Historial: un commit por tarea, Conventional Commits, en español, mensaje de una línea. No alterar commits ya existentes. No hacer push en estas tareas.
 - Corte: a las 21:10 hora de El Salvador se dejan de empezar funcionalidades y se escribe README, `ia/README.md` y el cierre. La entrega deja de contar a las 22:00.
 
@@ -312,13 +312,12 @@ tech-prueba-sv/
     src/components/product-table.tsx
     src/lib/api.ts
     src/lib/session.ts
-    .env
+    .env.example
   ia/README.md
   ia/prompts/01-plan.md
   ia/planes/2026-12-04-catalogo-productos-upc.md
   data/productos.csv
   docker-compose.yml
-  .env
   .env.example
   .gitignore
   README.md
@@ -346,7 +345,7 @@ La tarea 11 no se empieza a las 21:10. Si a las 20:35 el backend de la tarea 6 n
 
 ### README e `ia/README.md` (contenido que escribe la tarea 10)
 
-`README.md` de la raíz sustituye el actual y conserva la forma de levantar PostgreSQL. Incluye, en este orden: requisitos (Node 22, Docker), `cp .env.example .env` por si alguien clona sin el `.env`, `docker compose up -d`, migración al arrancar la API, `npm run load` dentro de `backend/`, `npm run start:dev` en `backend/` (puerto 3000), `npm run dev` en `frontend/` (puerto 3001), variables, el ejemplo de login en POST, las dos credenciales, el resumen esperado de la carga (112 / 1 exacto / 1 conflicto / 6 inválidas) y la sección «Supuestos y decisiones» con la tabla de desvíos de este plan, en corto. Dice con claridad que el `.env` commiteado usa las credenciales de la prueba, ya publicadas en el PDF, y que `JWT_SECRET=cambia-este-secreto` no es un secreto de producción.
+`README.md` de la raíz sustituye el actual y conserva la forma de levantar PostgreSQL. Incluye, en este orden: requisitos (Node 22, Docker), `cp .env.example .env` porque el `.env` no está en el repositorio, `docker compose up -d`, migración al arrancar la API, `npm run load` dentro de `backend/`, `npm run start:dev` en `backend/` (puerto 3000), `npm run dev` en `frontend/` (puerto 3001), variables, el ejemplo de login en POST, las dos credenciales, el resumen esperado de la carga (112 / 1 exacto / 1 conflicto / 6 inválidas) y la sección «Supuestos y decisiones» con la tabla de desvíos de este plan, en corto. Las credenciales y `JWT_SECRET=cambia-este-secreto` están en `.env.example` y en el README. El `.env` local no se commitea.
 
 `ia/README.md` dice: herramienta Cursor, modelo Grok 4.7; skills `brainstorming` y `writing-plans`; prompt en `ia/prompts/01-plan.md`; plan en este archivo. Qué se aceptó: el enfoque 3 y los desvíos de la tabla. Qué se modificó o descartó durante la implementación: si no hubo desvío del plan, la frase “La implementación siguió este plan; no se descartó ninguna de sus decisiones”. Si la hubo, una línea por cambio con el motivo. HU-E2 se declara hecho o no hecho.
 
@@ -362,7 +361,7 @@ La tarea 11 no se empieza a las 21:10. Si a las 20:35 el backend de la tarea 6 n
 - Modify: `backend/src/main.ts`
 - Modify: `backend/src/app.module.ts`
 - Modify: `.env.example`
-- Create: `.env`
+- Create: `.env` solo en disco, sin agregarlo a git
 - Create: `.gitignore` en la raíz
 - Modify: `backend/package.json` scripts, sin cambiar los que Nest ya deje y sirvan
 
@@ -410,7 +409,7 @@ API_PORT=3000
 CORS_ORIGIN=http://localhost:3001
 ```
 
-`JWT_SECRET` se queda en `cambia-este-secreto` y `JWT_EXPIRES_IN` en `1h`. El `.gitignore` de la raíz ignora `node_modules/`, `dist/`, `.next/` y `coverage/`, y no ignora `.env`.
+`JWT_SECRET` se queda en `cambia-este-secreto` y `JWT_EXPIRES_IN` en `1h`. El `.gitignore` de la raíz ignora `.env`, `node_modules/`, `dist/`, `.next/` y `coverage/`. No ignora `.env.example`.
 
 Quitar de `backend/src` el controlador de ejemplo. `main.ts` aplica filtro, pipe, CORS y puerto.
 
@@ -422,7 +421,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add .gitignore .env .env.example backend
+git add .gitignore .env.example backend
 git commit -m "chore(backend): preparar NestJS, configuracion y errores genericos"
 ```
 
@@ -885,8 +884,8 @@ git commit -m "feat(catalog): crear, editar y eliminar productos con roles"
 - Create: `frontend/src/components/nav-bar.tsx`
 - Modify: `frontend/src/app/page.tsx`
 - Modify: `frontend/package.json` scripts `dev` y `start` para fijar el puerto 3001
-- Create: `frontend/.env`
-- Modify: `frontend/.gitignore` solo si ignora `.env` a secas
+- Create: `frontend/.env.example` con `NEXT_PUBLIC_API_URL=http://localhost:3000`
+- El `frontend/.env` local se copia de ese ejemplo y no se commitea
 
 **Interfaces:**
 - Consumes: `POST /auth/login` y el 401 `{ message: 'Credenciales inválidas' }`.
@@ -902,7 +901,7 @@ Si un flag de `create-next-app` no existe en la 16.5, se quita ese flag y se eli
 
 No hay prueba automática de Front. El criterio comprobable es el del step 4.
 
-`frontend/.env` contiene solo `NEXT_PUBLIC_API_URL=http://localhost:3000`. La pantalla de login tiene usuario, contraseña, botón “Entrar” y pinta `message` del 401. No hay enlace de registro. Al entrar, guarda el token y navega a `/products`.
+`frontend/.env.example` contiene solo `NEXT_PUBLIC_API_URL=http://localhost:3000`. El `.env` del Front se copia de ahí y no entra a git. La pantalla de login tiene usuario, contraseña, botón “Entrar” y pinta `message` del 401. No hay enlace de registro. Al entrar, guarda el token y navega a `/products`.
 
 `page.tsx` redirige según `readSession()`. `auth-gate.tsx` manda a `/login` si no hay token. La barra muestra `username`, `role` y “Cerrar sesión”.
 
