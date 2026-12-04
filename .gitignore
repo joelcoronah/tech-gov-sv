@@ -20,9 +20,9 @@ npm-debug.log*
 Thumbs.db
 *.pem
 
-# Entornos locales.
-# El .env de la raíz sí se versiona: son las credenciales de la prueba, ya publicadas en el PDF.
+# Secretos locales. La plantilla .env.example sí se versiona.
+.env
+**/.env
 .env.local
 .env.*.local
-backend/.env
 frontend/.env*.local
