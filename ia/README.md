@@ -41,4 +41,4 @@ Este documento deja trazabilidad de las herramientas, prompts, decisiones acepta
 
 - **HU-E1 (pruebas automatizadas):** cubierto en `backend/` mediante `npm test` (pruebas unitarias) y `npm run test:e2e` (pruebas de integración contra PostgreSQL), validando reglas de limpieza/carga, campos obligatorios, UPC único, login y roles.
 - **HU-E3 (select dependiente categoría → subcategoría):** cubierto en el formulario de creación y edición de productos (`ProductForm`), recargando subcategorías al cambiar categoría y limpiando la selección previa.
-- **HU-E2 (endpoint de salud y Dockerización de la API):** **no implementado** en este punto (queda supeditado a la tarea 11 únicamente si hay margen antes del corte).
+- **HU-E2 (endpoint de salud y Dockerización de la API):** cubierto mediante `GET /health` público que verifica PostgreSQL con `SELECT 1` (`200 { "status": "ok", "database": "up" }` o `503 { "status": "error", "database": "down" }`) y el servicio `api` con healthcheck en `docker-compose.yml` (puerto `3000`), manteniendo el Front en el host en el puerto `3001`.

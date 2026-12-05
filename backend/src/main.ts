@@ -5,6 +5,6 @@ import { configureApp } from './common/configure-app.js';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   configureApp(app);
-  await app.listen(process.env.API_PORT ?? 3000);
+  await app.listen(process.env.API_PORT ?? 3000, '0.0.0.0');
 }
 await bootstrap();

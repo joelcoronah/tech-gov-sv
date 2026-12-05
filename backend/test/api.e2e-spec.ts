@@ -679,4 +679,10 @@ describe('Catalog API (e2e)', () => {
     const getDeleteRes = await authedGet('/products/1/delete', admin);
     expect(getDeleteRes.status).toBe(404);
   });
+
+  it('reporta la base', async () => {
+    const res = await request(app.getHttpServer()).get('/health');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok', database: 'up' });
+  });
 });

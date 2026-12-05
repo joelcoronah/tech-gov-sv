@@ -10,10 +10,10 @@ Aplicación full-stack para cargar, consultar y administrar un catálogo de prod
 
 | Ruta | Contenido |
 |---|---|
-| `backend/` | API REST en NestJS, migración TypeORM, comando de carga `npm run load` y pruebas |
+| `backend/` | API REST en NestJS (`Dockerfile` multi-stage), migración TypeORM, comando de carga `npm run load` y pruebas |
 | `frontend/` | Interfaz web en Next.js (login, listado, detalle, creación, edición y baja) |
 | `data/productos.csv` | Fuente oficial de 120 filas de datos para la carga inicial |
-| `docker-compose.yml` | PostgreSQL 16 (`db`) y Adminer opcional (`--profile tools`) |
+| `docker-compose.yml` | PostgreSQL 16 (`db`), API NestJS (`api` en puerto `3000` con healthcheck en `GET /health`) y Adminer opcional (`--profile tools`) |
 | `.env.example` | Plantilla de variables de entorno de la raíz (PostgreSQL y API) |
 | `frontend/.env.example` | Plantilla de variables de entorno del Front |
 | `ia/` | Trazabilidad de uso de IA (`README.md`, `prompts/` y `planes/`) |
@@ -40,22 +40,35 @@ cp frontend/.env.example frontend/.env
 
 > Todos los comandos de `backend/` leen el `.env` de la raíz del repositorio (`../.env`).
 
-## 2. Levantar PostgreSQL
+## 2. Levantar PostgreSQL y la API con Docker Compose
 
-Desde la raíz del repositorio:
+Desde la raíz del repositorio puedes levantar PostgreSQL (`db`) y la API NestJS (`api`) juntos:
 
 ```bash
-docker compose up -d
+docker compose up -d --build
+docker compose ps          # "db" y "api" deben aparecer como (healthy)
+```
+
+La API queda disponible en `http://localhost:3000` con healthcheck en `GET /health` (`200 { "status": "ok", "database": "up" }`):
+
+```bash
+curl http://localhost:3000/health
+```
+
+Si prefieres desarrollar la API directamente en el host (sin contenedor `api`), levanta únicamente PostgreSQL:
+
+```bash
+docker compose up -d db
 docker compose ps          # el servicio "db" debe aparecer como (healthy)
 ```
 
-Probar la conexión:
+Probar la conexión a PostgreSQL:
 
 ```bash
 docker exec -it prueba-upc-db psql -U prueba -d productos_upc -c "select 1"
 ```
 
-Cadena de conexión local: `postgresql://prueba:prueba123@localhost:5432/productos_upc`. Dentro del contenedor, `data/productos.csv` está montado en `/data/productos.csv` en modo de solo lectura.
+Cadena de conexión local: `postgresql://prueba:prueba123@localhost:5432/productos_upc`. Dentro del contenedor `db`, `data/productos.csv` está montado en `/data/productos.csv` en modo de solo lectura (y en `/app/data/productos.csv` dentro del contenedor `api`).
 
 ### Opcional: Adminer (cliente web)
 
@@ -68,19 +81,19 @@ Abre `http://localhost:8080`. Usa sistema **PostgreSQL**, servidor `db`, usuario
 ### Reiniciar la base de datos desde cero
 
 ```bash
-docker compose down -v     # elimina el contenedor y el volumen pgdata
+docker compose down -v     # elimina los contenedores y el volumen pgdata
 ```
 
 ## 3. Instalar dependencias y migrar
 
-Instala las dependencias de la API y del Front:
+Instala las dependencias del Front (siempre corre en el host) y, si vas a ejecutar la API o las pruebas en el host, también las de `backend/`:
 
 ```bash
 cd backend && npm install
 cd ../frontend && npm install
 ```
 
-El esquema se crea exclusivamente mediante migraciones de TypeORM (`synchronize: false`, `migrationsRun: true`). La migración `InitCatalog1764900000000` se ejecuta automáticamente al arrancar la API y también al correr `npm run load`. Si deseas aplicarla de forma explícita antes, ejecuta dentro de `backend/`:
+El esquema se crea exclusivamente mediante migraciones de TypeORM (`synchronize: false`, `migrationsRun: true`). La migración `InitCatalog1764900000000` se ejecuta automáticamente al arrancar la API (tanto en Docker como en local) y también al correr la carga. Si deseas aplicarla de forma explícita antes en local, ejecuta dentro de `backend/`:
 
 ```bash
 npm run migration:run
@@ -88,15 +101,21 @@ npm run migration:run
 
 ## 4. Carga inicial idempotente
 
-Desde `backend/`:
+Con Docker Compose (`api` levantado):
+
+```bash
+docker compose exec api node dist/load/main.js
+```
+
+En modo desarrollo local (desde `backend/`):
 
 ```bash
 npm run load
 ```
 
-El comando lee `../data/productos.csv`, guarda las 120 filas originales en `product_load_rows`, pobla `categories`, `subcategories`, `products` y `users`, e imprime el resumen en JSON en consola.
+El comando lee `../data/productos.csv` (`/app/data/productos.csv` dentro del contenedor `api`), guarda las 120 filas originales en `product_load_rows`, pobla `categories`, `subcategories`, `products` y `users`, e imprime el resumen en JSON en consola.
 
-Volver a ejecutar `npm run load` es seguro e idempotente:
+Volver a ejecutar la carga (`docker compose exec api node dist/load/main.js` o `npm run load`) es seguro e idempotente:
 
 - No duplica productos.
 - No pisa ediciones hechas desde el CRUD ni elimina productos creados desde la API.
@@ -104,9 +123,11 @@ Volver a ejecutar `npm run load` es seguro e idempotente:
 - Reemplaza el contenido de `product_load_rows` por las 120 filas del archivo (siempre 120 filas, nunca 240).
 - Restablece los dos usuarios de prueba con sus contraseñas y roles documentados.
 
-## 5. Arrancar la API
+## 5. Arrancar la API en modo desarrollo local (opcional)
 
-Desde `backend/`:
+Si ya levantaste `db` y `api` con `docker compose up -d --build`, la API ya escucha en `http://localhost:3000` (no ejecutes `start:dev` en paralelo en el mismo puerto).
+
+Si levantaste solo `docker compose up -d db` para correr la API en el host, ejecuta desde `backend/`:
 
 ```bash
 npm run start:dev
@@ -114,9 +135,9 @@ npm run start:dev
 
 La API escucha en `http://localhost:3000`.
 
-## 6. Arrancar el Front
+## 6. Arrancar el Front (en el host)
 
-Desde `frontend/`:
+El Front corre en el host en el puerto `3001`, tanto contra la API en Docker como contra la API en local. Desde `frontend/`:
 
 ```bash
 npm run dev
@@ -173,6 +194,7 @@ Authorization: Bearer <accessToken>
 | `DELETE` | `/products/:id` | Bearer | `admin` | `204` (baja lógica) o `404` (`manager`: `403`) | **Difiere.** El PDF pide `GET /products/:id/delete`; aquí marca `deleted_at` |
 | `GET` | `/categories` | Bearer | `admin`, `manager` | `200 CategoryResponse[]` | Igual |
 | `GET` | `/categories/:categoryCode/subcategories` | Bearer | `admin`, `manager` | `200` o `404` | Igual |
+| `GET` | `/health` | No | — | `200 { "status": "ok", "database": "up" }` o `503 { "status": "error", "database": "down" }` | Extra (**HU-E2**); usado como healthcheck del servicio `api` en Docker |
 
 No se implementan `GET /auth/login`, `PUT /products/:id`, `GET /products/:id/delete` ni `POST /load`.
 
@@ -228,7 +250,7 @@ npm run test:e2e  # pruebas de integración contra PostgreSQL (Vitest + Supertes
 
 - **HU-E1 (cubierto):** `npm test` y `npm run test:e2e` validan reglas de limpieza/carga del CSV, esquema de base de datos, campos obligatorios, unicidad de `upcCode` (incluyendo filas dadas de baja), auditoría en servidor, login JWT y autorización por roles (`401`/`403`).
 - **HU-E3 (cubierto):** el formulario de alta y edición en el Front implementa select dependiente de categoría y subcategoría; al cambiar la categoría consulta `GET /categories/:categoryCode/subcategories` y limpia la subcategoría seleccionada.
-- **HU-E2 (no implementado):** el endpoint de salud (`GET /health`) y la Dockerización de la API no están implementados en esta versión; quedan sujetos a la tarea 11 únicamente si hay margen antes del corte.
+- **HU-E2 (cubierto):** endpoint público `GET /health` que verifica PostgreSQL con `SELECT 1` (`200 { "status": "ok", "database": "up" }` o `503 { "status": "error", "database": "down" }`) y servicio `api` Dockerizado con healthcheck en `docker-compose.yml` (puerto `3000`), manteniendo el Front en el host en el puerto `3001`.
 
 ## Supuestos y decisiones
 
