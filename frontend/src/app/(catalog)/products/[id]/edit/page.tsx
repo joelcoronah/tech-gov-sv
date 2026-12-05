@@ -148,7 +148,11 @@ function EditProductView({ id }: { id: string }) {
             </p>
           </div>
 
-          <ProductForm mode="edit" initialProduct={state.product} />
+          <ProductForm
+            key={`${state.product.id}:${state.product.updatedDate}`}
+            mode="edit"
+            initialProduct={state.product}
+          />
         </div>
       );
     default: {

@@ -1,6 +1,14 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ApiError, api, type ApiFieldError } from '@/lib/api';
@@ -117,6 +125,7 @@ function fieldControlClasses(hasError: boolean, extraClasses = ''): string {
 export function ProductForm(props: ProductFormProps) {
   const router = useRouter();
 
+  const mode = props.mode;
   const initialProduct = props.mode === 'edit' ? props.initialProduct : null;
   const initialCategoryCode = initialProduct?.categoryCode ?? '';
 
@@ -157,6 +166,60 @@ export function ProductForm(props: ProductFormProps) {
   const [submitting, setSubmitting] = useState(false);
 
   const subcategoryRequestIdRef = useRef(0);
+  const categoryCodeRef = useRef(initialCategoryCode);
+  const shouldResetOnHideRef = useRef(false);
+
+  const fetchSubcategories = useCallback(
+    (targetCategoryCode: string, requestId: number) => {
+      api<SubcategoryResponse[]>(
+        `/categories/${encodeURIComponent(targetCategoryCode)}/subcategories`,
+      )
+        .then((items) => {
+          if (subcategoryRequestIdRef.current !== requestId) {
+            return;
+          }
+          setSubcategoriesState({ status: 'ready', items });
+        })
+        .catch((error: unknown) => {
+          if (subcategoryRequestIdRef.current !== requestId) {
+            return;
+          }
+          if (error instanceof ApiError && error.status === 401) {
+            return;
+          }
+          setSubcategoriesState({
+            status: 'error',
+            items: [],
+            message:
+              error instanceof ApiError
+                ? error.message
+                : 'No se pudieron cargar las subcategorías. Intenta nuevamente.',
+          });
+        });
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    return () => {
+      setSubmitting(false);
+      if (!shouldResetOnHideRef.current) {
+        return;
+      }
+      shouldResetOnHideRef.current = false;
+      if (mode === 'create') {
+        subcategoryRequestIdRef.current += 1;
+        categoryCodeRef.current = '';
+        setUpcCode('');
+        setUpcDescription('');
+        setCategoryCode('');
+        setSubCategoryCode('');
+        setSubcategoriesState({ status: 'idle', items: [] });
+        setFieldErrors({});
+        setFormError(null);
+      }
+    };
+  }, [mode]);
 
   useEffect(() => {
     clearCatalogFlash();
@@ -194,46 +257,16 @@ export function ProductForm(props: ProductFormProps) {
   }, [categoriesReloadCount]);
 
   useEffect(() => {
-    if (!initialCategoryCode) {
-      return () => {
-        subcategoryRequestIdRef.current += 1;
-      };
+    const activeCategoryCode = categoryCodeRef.current.trim();
+    if (activeCategoryCode.length > 0) {
+      const requestId = ++subcategoryRequestIdRef.current;
+      fetchSubcategories(activeCategoryCode, requestId);
     }
 
-    let cancelled = false;
-    const requestId = ++subcategoryRequestIdRef.current;
-
-    api<SubcategoryResponse[]>(
-      `/categories/${encodeURIComponent(initialCategoryCode)}/subcategories`,
-    )
-      .then((items) => {
-        if (cancelled || subcategoryRequestIdRef.current !== requestId) {
-          return;
-        }
-        setSubcategoriesState({ status: 'ready', items });
-      })
-      .catch((error: unknown) => {
-        if (cancelled || subcategoryRequestIdRef.current !== requestId) {
-          return;
-        }
-        if (error instanceof ApiError && error.status === 401) {
-          return;
-        }
-        setSubcategoriesState({
-          status: 'error',
-          items: [],
-          message:
-            error instanceof ApiError
-              ? error.message
-              : 'No se pudieron cargar las subcategorías. Intenta nuevamente.',
-        });
-      });
-
     return () => {
-      cancelled = true;
       subcategoryRequestIdRef.current += 1;
     };
-  }, [initialCategoryCode]);
+  }, [fetchSubcategories]);
 
   function clearFieldError(field: ProductFormField) {
     setFieldErrors((current) => {
@@ -246,37 +279,10 @@ export function ProductForm(props: ProductFormProps) {
     });
   }
 
-  function fetchSubcategories(nextCategoryCode: string, requestId: number) {
-    api<SubcategoryResponse[]>(
-      `/categories/${encodeURIComponent(nextCategoryCode)}/subcategories`,
-    )
-      .then((items) => {
-        if (subcategoryRequestIdRef.current !== requestId) {
-          return;
-        }
-        setSubcategoriesState({ status: 'ready', items });
-      })
-      .catch((error: unknown) => {
-        if (subcategoryRequestIdRef.current !== requestId) {
-          return;
-        }
-        if (error instanceof ApiError && error.status === 401) {
-          return;
-        }
-        setSubcategoriesState({
-          status: 'error',
-          items: [],
-          message:
-            error instanceof ApiError
-              ? error.message
-              : 'No se pudieron cargar las subcategorías. Intenta nuevamente.',
-        });
-      });
-  }
-
   function handleCategoryChange(nextCategoryCode: string) {
     const requestId = ++subcategoryRequestIdRef.current;
 
+    categoryCodeRef.current = nextCategoryCode;
     setCategoryCode(nextCategoryCode);
     setSubCategoryCode('');
     clearFieldError('categoryCode');
@@ -355,6 +361,7 @@ export function ProductForm(props: ProductFormProps) {
         }
       }
 
+      shouldResetOnHideRef.current = true;
       setCatalogFlash(PRODUCT_SAVED_MESSAGE);
       router.push('/products');
     } catch (error: unknown) {

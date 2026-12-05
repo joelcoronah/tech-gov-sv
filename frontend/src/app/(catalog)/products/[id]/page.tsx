@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ApiError, api } from '@/lib/api';
@@ -42,6 +42,12 @@ function ProductDetailView({ id }: { id: string }) {
 
   const isAdmin = session?.role === 'admin';
   const sessionUsername = session?.username ?? null;
+
+  useLayoutEffect(() => {
+    return () => {
+      setDeleting(false);
+    };
+  }, []);
 
   useEffect(() => {
     const trimmedId = id.trim();
