@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { clearCatalogFlash } from '@/lib/catalog';
 import { clearToken, type UserRole } from '@/lib/session';
 import { useSession } from '@/lib/use-session';
 
@@ -23,6 +24,7 @@ export function NavBar() {
   const router = useRouter();
 
   function handleLogout() {
+    clearCatalogFlash();
     clearToken();
     router.replace('/login');
   }

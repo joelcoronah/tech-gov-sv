@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ApiError, api, type ApiFieldError } from '@/lib/api';
 import {
+  clearCatalogFlash,
   PRODUCT_SAVED_MESSAGE,
   setCatalogFlash,
   type CategoryResponse,
@@ -156,6 +157,10 @@ export function ProductForm(props: ProductFormProps) {
   const [submitting, setSubmitting] = useState(false);
 
   const subcategoryRequestIdRef = useRef(0);
+
+  useEffect(() => {
+    clearCatalogFlash();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -494,7 +499,6 @@ export function ProductForm(props: ProductFormProps) {
             name="upcCode"
             type="text"
             inputMode="numeric"
-            maxLength={12}
             autoComplete="off"
             aria-required="true"
             aria-invalid={Boolean(fieldErrors.upcCode)}

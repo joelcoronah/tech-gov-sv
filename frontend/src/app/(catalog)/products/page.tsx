@@ -5,11 +5,12 @@ import Link from 'next/link';
 import { ProductTable } from '@/components/product-table';
 import { ApiError, api } from '@/lib/api';
 import {
+  acknowledgeCatalogFlashStorage,
   clearCatalogFlash,
   DELETE_PRODUCT_CONFIRM_MESSAGE,
-  readCatalogFlash,
   type ProductResponse,
 } from '@/lib/catalog';
+import { useCatalogFlash } from '@/lib/use-catalog-flash';
 import { useSession } from '@/lib/use-session';
 
 type ProductsState =
@@ -23,11 +24,9 @@ function formatCountSubtitle(count: number): string {
 
 export default function ProductsPage() {
   const session = useSession();
+  const flash = useCatalogFlash();
   const [state, setState] = useState<ProductsState>({ status: 'loading' });
   const [reloadCount, setReloadCount] = useState(0);
-  const [flashMessage, setFlashMessage] = useState<string | null>(() =>
-    readCatalogFlash(),
-  );
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<number>>(
     () => new Set(),
   );
@@ -35,12 +34,13 @@ export default function ProductsPage() {
 
   const isAdmin = session?.role === 'admin';
   const sessionUsername = session?.username ?? null;
+  const flashId = flash?.id ?? null;
 
   useEffect(() => {
-    if (flashMessage !== null) {
-      clearCatalogFlash();
+    if (flashId !== null) {
+      acknowledgeCatalogFlashStorage();
     }
-  }, [flashMessage]);
+  }, [flashId]);
 
   useEffect(() => {
     if (!sessionUsername) {
@@ -207,16 +207,16 @@ export default function ProductsPage() {
         )}
       </div>
 
-      {flashMessage && (
+      {flash && (
         <div
           role="status"
           aria-live="polite"
           className="flex items-center justify-between gap-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
         >
-          <p className="font-medium">{flashMessage}</p>
+          <p className="font-medium">{flash.message}</p>
           <button
             type="button"
-            onClick={() => setFlashMessage(null)}
+            onClick={() => clearCatalogFlash()}
             className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-emerald-800 transition-colors hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 cursor-pointer"
           >
             Cerrar

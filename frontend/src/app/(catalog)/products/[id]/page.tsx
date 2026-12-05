@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ApiError, api } from '@/lib/api';
 import {
+  clearCatalogFlash,
   DELETE_PRODUCT_CONFIRM_MESSAGE,
   EMPTY_DESCRIPTION_LABEL,
   formatProductDescription,
@@ -369,6 +370,10 @@ function ProductDetailRoute() {
 }
 
 export default function ProductDetailPage() {
+  useEffect(() => {
+    clearCatalogFlash();
+  }, []);
+
   return (
     <section className="space-y-6">
       <div>

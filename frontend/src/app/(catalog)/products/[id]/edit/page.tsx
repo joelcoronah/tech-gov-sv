@@ -7,6 +7,7 @@ import { AuthGate } from '@/components/auth-gate';
 import { ProductForm } from '@/components/product-form';
 import { ApiError, api } from '@/lib/api';
 import {
+  clearCatalogFlash,
   PRODUCT_NOT_FOUND_MESSAGE,
   type ProductResponse,
 } from '@/lib/catalog';
@@ -164,6 +165,10 @@ function EditProductRoute() {
 }
 
 export default function EditProductPage() {
+  useEffect(() => {
+    clearCatalogFlash();
+  }, []);
+
   return (
     <AuthGate requiredRole="admin">
       <section className="space-y-6">
