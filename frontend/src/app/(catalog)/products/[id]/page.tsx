@@ -2,16 +2,16 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { ApiError, api } from '@/lib/api';
 import {
+  DELETE_PRODUCT_CONFIRM_MESSAGE,
   EMPTY_DESCRIPTION_LABEL,
   formatProductDescription,
+  PRODUCT_NOT_FOUND_MESSAGE,
   type ProductResponse,
 } from '@/lib/catalog';
 import { useSession } from '@/lib/use-session';
-
-const PRODUCT_NOT_FOUND_MESSAGE = 'El producto no existe';
 
 type DetailState =
   | { status: 'loading' }
@@ -29,13 +29,17 @@ function DetailLoadingCard() {
 
 function ProductDetailView({ id }: { id: string }) {
   const session = useSession();
+  const router = useRouter();
   const [state, setState] = useState<DetailState>(() =>
     id.trim().length === 0
       ? { status: 'not-found', message: PRODUCT_NOT_FOUND_MESSAGE }
       : { status: 'loading' },
   );
   const [reloadCount, setReloadCount] = useState(0);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  const isAdmin = session?.role === 'admin';
   const sessionUsername = session?.username ?? null;
 
   useEffect(() => {
@@ -60,15 +64,7 @@ function ProductDetailView({ id }: { id: string }) {
           if (error.status === 401) {
             return;
           }
-          if (error.status === 404) {
-            const message =
-              error.message === 'Recurso no encontrado'
-                ? PRODUCT_NOT_FOUND_MESSAGE
-                : error.message;
-            setState({ status: 'not-found', message });
-            return;
-          }
-          if (error.status === 400) {
+          if (error.status === 404 || error.status === 400) {
             setState({
               status: 'not-found',
               message: PRODUCT_NOT_FOUND_MESSAGE,
@@ -92,6 +88,37 @@ function ProductDetailView({ id }: { id: string }) {
   function handleRetry() {
     setState({ status: 'loading' });
     setReloadCount((count) => count + 1);
+  }
+
+  async function handleDelete(product: ProductResponse) {
+    if (!isAdmin || deleting) {
+      return;
+    }
+
+    setDeleteError(null);
+
+    if (!window.confirm(DELETE_PRODUCT_CONFIRM_MESSAGE)) {
+      return;
+    }
+
+    setDeleting(true);
+
+    try {
+      await api<void>(`/products/${product.id}`, { method: 'DELETE' });
+      router.replace('/products');
+    } catch (error: unknown) {
+      setDeleting(false);
+      if (error instanceof ApiError) {
+        if (error.status === 401) {
+          return;
+        }
+        setDeleteError(error.message);
+      } else {
+        setDeleteError(
+          'No se pudo eliminar el producto. Intenta nuevamente.',
+        );
+      }
+    }
   }
 
   switch (state.status) {
@@ -145,25 +172,66 @@ function ProductDetailView({ id }: { id: string }) {
 
       return (
         <div className="space-y-6">
-          <div className="border-b border-slate-200 pb-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center rounded border border-slate-300 bg-slate-100 px-2 py-0.5 font-mono text-xs font-medium text-slate-700">
-                UPC {product.upcCode}
-              </span>
-              <span className="inline-flex items-center rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-xs text-slate-600">
-                #{product.id}
-              </span>
+          <div className="flex flex-col gap-4 border-b border-slate-200 pb-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center rounded border border-slate-300 bg-slate-100 px-2 py-0.5 font-mono text-xs font-medium text-slate-700">
+                  UPC {product.upcCode}
+                </span>
+                <span className="inline-flex items-center rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-xs text-slate-600">
+                  #{product.id}
+                </span>
+              </div>
+              <h1
+                className={
+                  description.isEmpty
+                    ? 'mt-2 text-2xl font-semibold tracking-tight italic text-slate-500'
+                    : 'mt-2 text-2xl font-semibold tracking-tight text-slate-900'
+                }
+              >
+                {description.isEmpty
+                  ? EMPTY_DESCRIPTION_LABEL
+                  : description.text}
+              </h1>
             </div>
-            <h1
-              className={
-                description.isEmpty
-                  ? 'mt-2 text-2xl font-semibold tracking-tight italic text-slate-500'
-                  : 'mt-2 text-2xl font-semibold tracking-tight text-slate-900'
-              }
-            >
-              {description.isEmpty ? EMPTY_DESCRIPTION_LABEL : description.text}
-            </h1>
+
+            {isAdmin && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href={`/products/${product.id}/edit`}
+                  className="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                >
+                  Editar
+                </Link>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => {
+                    void handleDelete(product);
+                  }}
+                  className="inline-flex items-center justify-center rounded-md border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-900 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                >
+                  {deleting ? 'Eliminando…' : 'Eliminar'}
+                </button>
+              </div>
+            )}
           </div>
+
+          {deleteError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            >
+              <p className="font-medium">{deleteError}</p>
+              <button
+                type="button"
+                onClick={() => setDeleteError(null)}
+                className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-red-800 transition-colors hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-900 cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          )}
 
           <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xs">
             <div className="border-b border-slate-200 bg-slate-50/60 px-6 py-3">
@@ -172,7 +240,7 @@ function ProductDetailView({ id }: { id: string }) {
               </h2>
             </div>
 
-            <dl className="grid grid-cols-1 divide-y divide-slate-100 sm:grid-cols-2 sm:divide-y-0">
+            <dl className="grid grid-cols-1 sm:grid-cols-2">
               <div className="border-b border-slate-100 px-6 py-4 sm:col-span-2">
                 <dt className="text-xs font-medium tracking-wide text-slate-500 uppercase">
                   Descripción

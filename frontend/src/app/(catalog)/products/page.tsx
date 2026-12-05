@@ -4,7 +4,12 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ProductTable } from '@/components/product-table';
 import { ApiError, api } from '@/lib/api';
-import type { ProductResponse } from '@/lib/catalog';
+import {
+  clearCatalogFlash,
+  DELETE_PRODUCT_CONFIRM_MESSAGE,
+  readCatalogFlash,
+  type ProductResponse,
+} from '@/lib/catalog';
 import { useSession } from '@/lib/use-session';
 
 type ProductsState =
@@ -20,9 +25,22 @@ export default function ProductsPage() {
   const session = useSession();
   const [state, setState] = useState<ProductsState>({ status: 'loading' });
   const [reloadCount, setReloadCount] = useState(0);
+  const [flashMessage, setFlashMessage] = useState<string | null>(() =>
+    readCatalogFlash(),
+  );
+  const [deletingIds, setDeletingIds] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const isAdmin = session?.role === 'admin';
   const sessionUsername = session?.username ?? null;
+
+  useEffect(() => {
+    if (flashMessage !== null) {
+      clearCatalogFlash();
+    }
+  }, [flashMessage]);
 
   useEffect(() => {
     if (!sessionUsername) {
@@ -65,6 +83,57 @@ export default function ProductsPage() {
     setReloadCount((count) => count + 1);
   }
 
+  async function handleDeleteProduct(product: ProductResponse) {
+    if (!isAdmin || deletingIds.has(product.id)) {
+      return;
+    }
+
+    setDeleteError(null);
+
+    if (!window.confirm(DELETE_PRODUCT_CONFIRM_MESSAGE)) {
+      return;
+    }
+
+    setDeletingIds((current) => {
+      const next = new Set(current);
+      next.add(product.id);
+      return next;
+    });
+
+    try {
+      await api<void>(`/products/${product.id}`, { method: 'DELETE' });
+      setState((current) => {
+        if (current.status !== 'ready') {
+          return current;
+        }
+        return {
+          status: 'ready',
+          products: current.products.filter((item) => item.id !== product.id),
+        };
+      });
+    } catch (error: unknown) {
+      if (error instanceof ApiError) {
+        if (error.status === 401) {
+          return;
+        }
+        setDeleteError(error.message);
+      } else {
+        setDeleteError(
+          'No se pudo eliminar el producto. Intenta nuevamente.',
+        );
+      }
+    } finally {
+      setDeletingIds((current) => {
+        if (!current.has(product.id)) {
+          return current;
+        }
+        const next = new Set(current);
+        next.delete(product.id);
+        return next;
+      });
+    }
+  }
+
   function renderContent() {
     switch (state.status) {
       case 'loading':
@@ -93,7 +162,20 @@ export default function ProductsPage() {
           </div>
         );
       case 'ready':
-        return <ProductTable products={state.products} />;
+        return (
+          <ProductTable
+            products={state.products}
+            isAdmin={isAdmin}
+            deletingIds={deletingIds}
+            onDeleteProduct={
+              isAdmin
+                ? (product) => {
+                    void handleDeleteProduct(product);
+                  }
+                : undefined
+            }
+          />
+        );
       default: {
         const exhaustive: never = state;
         return exhaustive;
@@ -124,6 +206,39 @@ export default function ProductsPage() {
           </Link>
         )}
       </div>
+
+      {flashMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+        >
+          <p className="font-medium">{flashMessage}</p>
+          <button
+            type="button"
+            onClick={() => setFlashMessage(null)}
+            className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-emerald-800 transition-colors hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 cursor-pointer"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
+
+      {deleteError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
+          <p className="font-medium">{deleteError}</p>
+          <button
+            type="button"
+            onClick={() => setDeleteError(null)}
+            className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-red-800 transition-colors hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-900 cursor-pointer"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
 
       {renderContent()}
     </section>

@@ -10,13 +10,21 @@ import {
 
 interface ProductTableProps {
   products: ProductResponse[];
+  isAdmin?: boolean;
+  deletingIds?: ReadonlySet<number>;
+  onDeleteProduct?: (product: ProductResponse) => void;
 }
 
 function formatProductCount(count: number): string {
   return `${count} ${count === 1 ? 'producto' : 'productos'}`;
 }
 
-export function ProductTable({ products }: ProductTableProps) {
+export function ProductTable({
+  products,
+  isAdmin = false,
+  deletingIds,
+  onDeleteProduct,
+}: ProductTableProps) {
   const searchInputId = useId();
   const [query, setQuery] = useState('');
 
@@ -127,6 +135,14 @@ export function ProductTable({ products }: ProductTableProps) {
                 <th scope="col" className="px-4 py-3 whitespace-nowrap">
                   Modificación
                 </th>
+                {isAdmin && (
+                  <th
+                    scope="col"
+                    className="px-4 py-3 text-right whitespace-nowrap"
+                  >
+                    Acciones
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
@@ -134,6 +150,7 @@ export function ProductTable({ products }: ProductTableProps) {
                 const description = formatProductDescription(
                   product.upcDescription,
                 );
+                const isDeleting = deletingIds?.has(product.id) ?? false;
                 return (
                   <tr
                     key={product.id}
@@ -184,6 +201,26 @@ export function ProductTable({ products }: ProductTableProps) {
                         {product.updatedDate}
                       </time>
                     </td>
+                    {isAdmin && (
+                      <td className="px-4 py-3 text-right align-middle whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <Link
+                            href={`/products/${product.id}/edit`}
+                            className="inline-flex items-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+                          >
+                            Editar
+                          </Link>
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={() => onDeleteProduct?.(product)}
+                            className="inline-flex items-center rounded-md border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-900 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                          >
+                            {isDeleting ? 'Eliminando…' : 'Eliminar'}
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
